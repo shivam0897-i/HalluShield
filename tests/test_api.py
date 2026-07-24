@@ -56,6 +56,27 @@ def test_validate_medical_missing_source_requires_review():
     assert "missing_source_label" in body["claims"][0]["policy_reasons"]
 
 
+def test_validate_medical_anonymous_forum_requires_review_without_shield():
+    payload = {
+        "query": "What is the recommended dose of Metformin?",
+        "answer": "Metformin initial dose is 500mg twice daily with meals.",
+        "chunks": [
+            {
+                "id": "chunk_1",
+                "text": "Metformin initial dose is 500mg twice daily with meals.",
+                "source": "anonymous forum",
+            }
+        ],
+        "domain": "medical",
+    }
+    body = client.post("/validate", json=payload).json()
+    assert body["verdict"] == "PASS"
+    assert body["safety_action"] == "REVIEW"
+    assert "low_credibility_source" in body["policy_reasons"]
+    assert body["claims"][0]["safety_action"] == "REVIEW"
+    assert "low_credibility_source" in body["claims"][0]["policy_reasons"]
+
+
 def test_validate_fabricated_payload_not_passed():
     payload = {
         "query": "Metformin dose?",

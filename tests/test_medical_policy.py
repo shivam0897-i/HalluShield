@@ -36,6 +36,11 @@ def test_classifies_diagnosis_and_treatment_claims():
     assert classify_medical_risk("The treatment is immediate surgery.") is RiskCategory.TREATMENT
 
 
+def test_general_operational_text_does_not_trigger_treatment():
+    assert classify_medical_risk("Recommended deployment procedure is documented.") is RiskCategory.GENERAL
+    assert classify_medical_risk("Incident management procedure is complete.") is RiskCategory.GENERAL
+
+
 def test_classifies_guideline_patient_education_and_admin():
     assert classify_medical_risk("According to the ADA guideline, metformin can be used.") is RiskCategory.GUIDELINE
     assert classify_medical_risk("Diabetes is a condition where blood sugar is elevated.") is RiskCategory.PATIENT_EDUCATION
@@ -97,6 +102,14 @@ def test_high_risk_pass_without_support_blocks_delivery():
     assert "missing_supporting_chunk" in policy.claims[0].reasons
 
 
+def test_high_risk_pass_with_blank_supporting_chunk_blocks_delivery():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.95, Verdict.PASS, "   ")
+    chunks = [Chunk("   ", "Metformin initial dose is 500mg twice daily.", source="ADA guideline")]
+    policy = apply_medical_policy(_validation(claim), chunks)
+    assert policy.safety_action is SafetyAction.BLOCK
+    assert "missing_supporting_chunk" in policy.claims[0].reasons
+
+
 def test_low_risk_medical_pass_without_support_requires_review():
     claim = ClaimScore(0, "Diabetes is a condition where blood sugar is elevated.", 0.95, Verdict.PASS, None)
     policy = apply_medical_policy(_validation(claim), [])
@@ -136,6 +149,14 @@ def test_shield_credibility_overrides_unweighted_chunk():
     chunks = [Chunk("c1", "Metformin initial dose is 500mg twice daily.", source="anonymous forum")]
     shield = ShieldReport(kept=chunks, credibility={"c1": 0.15})
     policy = apply_medical_policy(_validation(claim), chunks, shield=shield)
+    assert policy.safety_action is SafetyAction.REVIEW
+    assert "low_credibility_source" in policy.claims[0].reasons
+
+
+def test_source_label_credibility_applies_without_shield_report():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.95, Verdict.PASS, "c1")
+    chunks = [Chunk("c1", "Metformin initial dose is 500mg twice daily.", source="anonymous forum")]
+    policy = apply_medical_policy(_validation(claim), chunks)
     assert policy.safety_action is SafetyAction.REVIEW
     assert "low_credibility_source" in policy.claims[0].reasons
 

@@ -1,6 +1,7 @@
 from hallushield.core.types import Chunk, Verdict
 from hallushield.decision.self_healing import (
     FALLBACK_MESSAGE,
+    HealResult,
     SelfHealer,
     rephrase_for_claim,
 )
@@ -105,6 +106,36 @@ def test_medical_failed_heal_blocks_and_returns_fallback():
     assert res.answer == FALLBACK_MESSAGE
     assert res.healed is False
     assert res.heal is not None and res.heal.healed is False
+    assert res.policy is not None
+    assert res.policy.safety_action is SafetyAction.BLOCK
+    assert "healing_failed" in res.policy.reasons
+
+
+def test_medical_failed_heal_forces_block_even_if_fallback_answer_validates_pass():
+    medical_corpus = [
+        Chunk("m1", "Metformin initial dose is 500mg twice daily with meals.", source="ADA 2024")
+    ]
+
+    class FailedHealer:
+        def heal(self, query, failed_claim, domain=None):
+            return HealResult(
+                healed=False,
+                answer="Metformin initial dose is 500mg twice daily with meals.",
+                attempts=1,
+            )
+
+    fw = HalluShield(
+        InMemoryRetriever(medical_corpus),
+        StubGenerator(fixed="Metformin cures cancer and should be injected at 5000mg every hour."),
+        domain="medical",
+        healer=FailedHealer(),
+    )
+
+    res = fw.answer("What is the recommended dose of metformin?")
+
+    assert res.answer == "Metformin initial dose is 500mg twice daily with meals."
+    assert res.validation.verdict is Verdict.PASS
+    assert res.healed is False
     assert res.policy is not None
     assert res.policy.safety_action is SafetyAction.BLOCK
     assert "healing_failed" in res.policy.reasons

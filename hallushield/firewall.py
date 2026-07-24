@@ -17,7 +17,7 @@ from .core.types import Chunk, ValidationResult, Verdict
 from .decision.self_healing import HealResult, SelfHealer
 from .generation import Generator
 from .pipeline import build_default_fusion, validate
-from .policy import AnswerPolicy, apply_medical_policy
+from .policy import AnswerPolicy, SafetyAction, apply_medical_policy
 from .retrieval import Retriever
 from .upstream.shield import ShieldReport, UpstreamShield
 
@@ -126,7 +126,7 @@ class HalluShield:
                 )
                 if fallback_policy is not None:
                     policy = AnswerPolicy(
-                        safety_action=fallback_policy.safety_action,
+                        safety_action=SafetyAction.BLOCK,
                         claims=fallback_policy.claims or prior_claim_policies,
                         reasons=sorted({*fallback_policy.reasons, "healing_failed"}),
                     )

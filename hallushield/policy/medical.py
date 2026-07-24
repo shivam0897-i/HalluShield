@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 from ..core.types import Chunk, ClaimScore, ValidationResult, Verdict
+from ..upstream.source_credibility import SourceCredibilityScorer
 from ..upstream.shield import ShieldReport
 from .actions import AnswerPolicy, ClaimPolicy, RiskCategory, SafetyAction, worst_action
 
@@ -59,11 +60,13 @@ _TREATMENT_TERMS = {
     "treat",
     "therapy",
     "surgery",
+    "intervention",
+}
+_CONTEXTUAL_TREATMENT_TERMS = {
     "procedure",
     "management",
     "recommend",
     "recommended",
-    "intervention",
 }
 _GUIDELINE_TERMS = {
     "guideline",
@@ -131,6 +134,7 @@ _HIGH_RISK = {
     RiskCategory.TREATMENT,
 }
 LOW_CREDIBILITY_THRESHOLD = 0.4
+_SOURCE_CREDIBILITY = SourceCredibilityScorer()
 
 
 def _contains_any(text: str, terms: set[str]) -> bool:
@@ -150,6 +154,10 @@ def classify_medical_risk(claim: str) -> RiskCategory:
     if _contains_any(text, _DIAGNOSIS_TERMS):
         return RiskCategory.DIAGNOSIS
     if _contains_any(text, _TREATMENT_TERMS):
+        return RiskCategory.TREATMENT
+    if _contains_any(text, _CONTEXTUAL_TREATMENT_TERMS) and _contains_any(
+        text, _PATIENT_EDUCATION_CONTEXT_TERMS | _MEDICAL_CONTEXT_TERMS | _MEDICATION_TERMS | _DIAGNOSIS_TERMS
+    ):
         return RiskCategory.TREATMENT
     if _contains_any(text, _GUIDELINE_TERMS):
         return RiskCategory.GUIDELINE
@@ -175,15 +183,22 @@ def _chunk_by_id(chunks: list[Chunk]) -> dict[str, Chunk]:
 
 
 def _has_contradiction(chunk_id: str | None, shield: ShieldReport | None) -> bool:
-    if not chunk_id or shield is None:
+    chunk_id = _normalize_supporting_chunk_id(chunk_id)
+    if chunk_id is None or shield is None:
         return False
     return any(chunk_id in (left, right) for left, right, _ in shield.contradictions)
+
+
+def _normalize_supporting_chunk_id(chunk_id: str | None) -> str | None:
+    if chunk_id is None:
+        return None
+    return None if not chunk_id.strip() else chunk_id
 
 
 def _credibility(supporting: Chunk, shield: ShieldReport | None) -> float:
     if shield is not None and supporting.id in shield.credibility:
         return shield.credibility[supporting.id]
-    return supporting.weight
+    return min(supporting.weight, _SOURCE_CREDIBILITY.score(supporting.source))
 
 
 def _has_source_label(supporting: Chunk | None) -> bool:
@@ -210,7 +225,8 @@ def _policy_for_claim(
     high_risk = is_high_risk(category)
     reasons: list[str] = []
 
-    supporting = chunks_by_id.get(claim.supporting_chunk or "")
+    supporting_chunk_id = _normalize_supporting_chunk_id(claim.supporting_chunk)
+    supporting = chunks_by_id.get(supporting_chunk_id) if supporting_chunk_id is not None else None
     medical_claim = category is not RiskCategory.GENERAL
     if medical_claim and supporting is None:
         reasons.append("missing_supporting_chunk")
@@ -219,7 +235,7 @@ def _policy_for_claim(
     elif supporting is not None and _credibility(supporting, shield) < LOW_CREDIBILITY_THRESHOLD:
         reasons.append("low_credibility_source")
 
-    if _has_contradiction(claim.supporting_chunk, shield):
+    if _has_contradiction(supporting_chunk_id, shield):
         reasons.append("contradictory_evidence")
 
     if not high_risk:
