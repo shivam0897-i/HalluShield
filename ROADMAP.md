@@ -2,7 +2,11 @@
 
 The library, FastAPI middleware, evaluation harness, and demo are complete and tested. The remaining work is primarily **data acquisition** and **tuning on real data** rather than new code — every harness below is already implemented and unit-tested.
 
-## Results — RAGTruth test split
+Current verified benchmark evidence is tracked in [docs/evaluation.md](docs/evaluation.md).
+
+## Historical Results — RAGTruth test split
+
+The table below is retained as historical context. It should not be read as freshly verified evidence from this worktree; only the lexical RAGTruth baseline and the HalluShield-Med seed runs were rerun here.
 
 Run on the real RAGTruth release (ParticleMedia/RAGTruth); precision/recall/F1 for the positive (hallucinated) class:
 
@@ -12,7 +16,7 @@ Run on the real RAGTruth release (ParticleMedia/RAGTruth); precision/recall/F1 f
 | grounding | 0.734 | 0.375 | 150 (random sample) |
 | grounding + logic | 0.765 | 0.365 | 30 (random sample) |
 
-Each added signal raises example-level F1; grounding (~0.73) is in the range LettuceDetect reports. **Caveats:** the grounding and fusion rows use random sub-samples — the grounding model runs per sentence on CPU and the LLM-judge makes one API call per sentence, so the full-split fusion run is cost/time-bound. The rows therefore use different `n` and are indicative, not a like-for-like comparison.
+Historically, the added signals raised example-level F1; grounding (~0.73) was in the range LettuceDetect reports. **Caveats:** the grounding and fusion rows use random sub-samples — the grounding model runs per sentence on CPU and the LLM-judge makes one API call per sentence, so the full-split fusion run is cost/time-bound. The rows therefore use different `n` and are indicative, not a like-for-like comparison.
 
 Reproduce (`--limit` bounds the API-backed logic row):
 

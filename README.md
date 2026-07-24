@@ -220,6 +220,8 @@ python -m benchmarks.span_eval     --responses response.jsonl --source-info sour
 python -m benchmarks.ablation      --responses response.jsonl --source-info source_info.jsonl
 ```
 
+For current verified commands, metrics, limitations, and ethics notes, see [docs/evaluation.md](docs/evaluation.md).
+
 **HalluShield-Med** generates a labelled medical set by injecting controlled errors (numeric / entity / negation) into grounded Q&A, with gold spans:
 
 ```bash
