@@ -17,6 +17,7 @@ from .core.types import Chunk, ValidationResult, Verdict
 from .decision.self_healing import HealResult, SelfHealer
 from .generation import Generator
 from .pipeline import build_default_fusion, validate
+from .policy import AnswerPolicy, apply_medical_policy
 from .retrieval import Retriever
 from .upstream.shield import ShieldReport, UpstreamShield
 
@@ -27,6 +28,7 @@ class AnswerResult:
     answer: str
     chunks: list[Chunk]
     validation: ValidationResult
+    policy: AnswerPolicy | None = None
     shield: ShieldReport | None = None
     healed: bool = False
     heal: HealResult | None = None
@@ -51,6 +53,23 @@ class HalluShield:
         self.shield = shield
         self.healer = healer
 
+    @staticmethod
+    def _policy_for_result(
+        domain: str,
+        result: ValidationResult,
+        chunks: list[Chunk],
+        report: ShieldReport | None,
+        healing_enabled: bool,
+    ) -> AnswerPolicy | None:
+        if domain.strip().lower() != "medical":
+            return None
+        return apply_medical_policy(
+            result,
+            chunks,
+            shield=report,
+            healing_enabled=healing_enabled,
+        )
+
     def answer(self, query: str, domain: str | None = None) -> AnswerResult:
         domain = domain or self.domain
         chunks = self.retriever.search(query, k=self.k)
@@ -64,6 +83,13 @@ class HalluShield:
 
         raw = self.generator.generate(query, chunks)
         result = validate(raw, chunks, domain, fusion=self.fusion, query=query)
+        policy = self._policy_for_result(
+            domain,
+            result,
+            chunks,
+            report,
+            healing_enabled=self.healer is not None,
+        )
 
         healed = False
         heal: HealResult | None = None
@@ -74,10 +100,17 @@ class HalluShield:
             if heal.healed:
                 raw = heal.answer
                 chunks = heal.chunks or chunks
-                result = validate(raw, chunks, domain, fusion=self.fusion)
+                result = validate(raw, chunks, domain, fusion=self.fusion, query=query)
+                policy = self._policy_for_result(
+                    domain,
+                    result,
+                    chunks,
+                    report,
+                    healing_enabled=self.healer is not None,
+                )
                 healed = True
 
         return AnswerResult(
-            query=query, answer=raw, chunks=chunks, validation=result,
+            query=query, answer=raw, chunks=chunks, validation=result, policy=policy,
             shield=report, healed=healed, heal=heal,
         )

@@ -85,6 +85,24 @@ _PATIENT_EDUCATION_TERMS = {
     "blood sugar",
     "lifestyle",
 }
+_PATIENT_EDUCATION_CONTEXT_TERMS = {
+    "blood sugar",
+    "diabetes",
+    "disease",
+    "disorder",
+    "medication",
+    "medicine",
+    "symptom",
+    "symptoms",
+    "treatment",
+    "therapy",
+    "diagnosis",
+    "diagnosed",
+    "clinical",
+    "medical",
+    "health",
+    "patient",
+}
 _ADMIN_TERMS = {
     "appointment",
     "follow-up",
@@ -137,7 +155,9 @@ def classify_medical_risk(claim: str) -> RiskCategory:
         return RiskCategory.GUIDELINE
     if _contains_any(text, _MEDICATION_TERMS):
         return RiskCategory.MEDICATION
-    if _contains_any(text, _PATIENT_EDUCATION_TERMS):
+    if _contains_any(text, _PATIENT_EDUCATION_TERMS) and _contains_any(
+        text, _PATIENT_EDUCATION_CONTEXT_TERMS
+    ):
         return RiskCategory.PATIENT_EDUCATION
     if _contains_any(text, _ADMIN_TERMS):
         return RiskCategory.ADMINISTRATIVE
@@ -166,6 +186,10 @@ def _credibility(supporting: Chunk, shield: ShieldReport | None) -> float:
     return supporting.weight
 
 
+def _has_source_label(supporting: Chunk | None) -> bool:
+    return bool(supporting and supporting.source and supporting.source.strip())
+
+
 def _answer_level_gate(verdict: Verdict, healing_enabled: bool) -> tuple[SafetyAction, list[str]]:
     if verdict is Verdict.WARN:
         return SafetyAction.REVIEW, ["answer_weak_grounding"]
@@ -190,6 +214,8 @@ def _policy_for_claim(
     medical_claim = category is not RiskCategory.GENERAL
     if medical_claim and supporting is None:
         reasons.append("missing_supporting_chunk")
+    elif high_risk and not _has_source_label(supporting):
+        reasons.append("missing_source_label")
     elif supporting is not None and _credibility(supporting, shield) < LOW_CREDIBILITY_THRESHOLD:
         reasons.append("low_credibility_source")
 

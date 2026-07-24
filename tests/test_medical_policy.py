@@ -1,5 +1,12 @@
 from hallushield.core.types import Chunk, ClaimScore, ValidationResult, Verdict
-from hallushield.policy import RiskCategory, SafetyAction, apply_medical_policy, classify_medical_risk, is_high_risk, worst_action
+from hallushield.policy import (
+    RiskCategory,
+    SafetyAction,
+    apply_medical_policy,
+    classify_medical_risk,
+    is_high_risk,
+    worst_action,
+)
 from hallushield.upstream.shield import ShieldReport
 
 
@@ -35,6 +42,11 @@ def test_classifies_guideline_patient_education_and_admin():
     assert classify_medical_risk("Schedule a follow-up appointment after the lab report.") is RiskCategory.ADMINISTRATIVE
 
 
+def test_patient_education_false_positives_stay_general():
+    assert classify_medical_risk("This usually takes two weeks.") is RiskCategory.GENERAL
+    assert classify_medical_risk("Common configuration errors are logged.") is RiskCategory.GENERAL
+
+
 def test_false_positive_general_text_stays_general():
     assert classify_medical_risk("Who wrote the nice travel policy?") is RiskCategory.GENERAL
     assert classify_medical_risk("Schedule a policy review for the design team.") is RiskCategory.GENERAL
@@ -58,6 +70,24 @@ def test_high_risk_pass_with_support_delivers():
     policy = apply_medical_policy(_validation(claim), chunks)
     assert policy.safety_action is SafetyAction.DELIVER
     assert policy.claims[0].safety_action is SafetyAction.DELIVER
+
+
+def test_high_risk_pass_with_missing_source_label_none_requires_review():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.95, Verdict.PASS, "c1")
+    chunks = [Chunk("c1", "Metformin initial dose is 500mg twice daily.", source=None)]
+    policy = apply_medical_policy(_validation(claim), chunks)
+    assert policy.safety_action is SafetyAction.REVIEW
+    assert policy.claims[0].safety_action is SafetyAction.REVIEW
+    assert "missing_source_label" in policy.claims[0].reasons
+
+
+def test_high_risk_pass_with_blank_source_label_requires_review():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.95, Verdict.PASS, "c1")
+    chunks = [Chunk("c1", "Metformin initial dose is 500mg twice daily.", source="")]
+    policy = apply_medical_policy(_validation(claim), chunks)
+    assert policy.safety_action is SafetyAction.REVIEW
+    assert policy.claims[0].safety_action is SafetyAction.REVIEW
+    assert "missing_source_label" in policy.claims[0].reasons
 
 
 def test_high_risk_pass_without_support_blocks_delivery():

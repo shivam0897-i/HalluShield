@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException
 
 from ..core.types import Chunk
 from ..pipeline import build_default_fusion, validate
+from ..policy import apply_medical_policy
 from .schemas import ClaimOut, ValidateRequest, ValidateResponse
 
 app = FastAPI(title="HalluShield", version="0.1.0")
@@ -28,6 +29,10 @@ def _get_fusion():
     if _fusion is None:
         _fusion = build_default_fusion()
     return _fusion
+
+
+def _is_medical_domain(domain: str) -> bool:
+    return domain.strip().lower() == "medical"
 
 
 @app.get("/health")
@@ -46,6 +51,15 @@ def validate_endpoint(req: ValidateRequest) -> ValidateResponse:
             status_code=500, detail={"error": "firewall_error", "message": str(exc)}
         ) from exc
 
+    policy = None
+    if _is_medical_domain(req.domain):
+        policy = apply_medical_policy(
+            result,
+            chunks,
+            healing_enabled=req.options.max_heal_attempts > 0,
+        )
+
+    claim_policies = {claim.sentence_id: claim for claim in policy.claims} if policy is not None else {}
     claims = []
     if req.options.return_claim_scores:
         claims = [
@@ -55,6 +69,9 @@ def validate_endpoint(req: ValidateRequest) -> ValidateResponse:
                 score=round(c.fused_score, 4),
                 verdict=c.verdict.value,
                 supporting_chunk=c.supporting_chunk,
+                risk_category=claim_policies[c.sentence_id].risk_category.value if c.sentence_id in claim_policies else None,
+                safety_action=claim_policies[c.sentence_id].safety_action.value if c.sentence_id in claim_policies else None,
+                policy_reasons=claim_policies[c.sentence_id].reasons if c.sentence_id in claim_policies else [],
             )
             for c in result.claims
         ]
@@ -63,6 +80,8 @@ def validate_endpoint(req: ValidateRequest) -> ValidateResponse:
         verdict=result.verdict.value,
         answer_score=round(result.answer_score, 4),
         domain=result.domain,
+        safety_action=policy.safety_action.value if policy is not None else None,
+        policy_reasons=policy.reasons if policy is not None else [],
         claims=claims,
         latency_ms=max(1, round((time.perf_counter() - started) * 1000)),
         healed=False,

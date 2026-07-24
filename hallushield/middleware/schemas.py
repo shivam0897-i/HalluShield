@@ -40,12 +40,17 @@ class ClaimOut(BaseModel):
     score: float
     verdict: str
     supporting_chunk: str | None = None
+    risk_category: str | None = None
+    safety_action: str | None = None
+    policy_reasons: list[str] = Field(default_factory=list)
 
 
 class ValidateResponse(BaseModel):
     verdict: str
     answer_score: float
     domain: str
+    safety_action: str | None = None
+    policy_reasons: list[str] = Field(default_factory=list)
     claims: list[ClaimOut] = Field(default_factory=list)
     latency_ms: int
     healed: bool = False

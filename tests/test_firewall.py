@@ -1,6 +1,7 @@
 from hallushield.core.types import Chunk, Verdict
 from hallushield.firewall import HalluShield
 from hallushield.generation import StubGenerator
+from hallushield.policy import SafetyAction
 from hallushield.retrieval import InMemoryRetriever
 
 CORPUS = [
@@ -26,6 +27,8 @@ def test_fabricated_answer_is_blocked():
     )
     res = fw.answer("metformin dose")
     assert res.validation.verdict is Verdict.HEAL
+    assert res.policy is not None
+    assert res.policy.safety_action is SafetyAction.BLOCK
 
 
 def test_answer_carries_query_and_chunks():
@@ -33,3 +36,12 @@ def test_answer_carries_query_and_chunks():
     res = fw.answer("capital of France")
     assert res.query == "capital of France"
     assert any(c.id == "c2" for c in res.chunks)
+    assert res.policy is None
+
+
+def test_medical_answer_result_carries_policy():
+    fw = HalluShield(InMemoryRetriever(CORPUS), StubGenerator(), domain="medical")
+    res = fw.answer("What is the metformin dose?")
+    assert res.policy is not None
+    assert res.policy.safety_action is SafetyAction.DELIVER
+    assert res.policy.claims[0].risk_category.value == "medication"

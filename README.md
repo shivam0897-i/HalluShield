@@ -105,16 +105,19 @@ uvicorn hallushield.middleware.app:app --reload
   "verdict": "PASS",
   "answer_score": 0.95,
   "domain": "medical",
+  "safety_action": "DELIVER",
+  "policy_reasons": [],
   "claims": [
     {"id": "c0", "text": "Metformin is started at 500mg twice daily with meals.",
-     "score": 0.95, "verdict": "PASS", "supporting_chunk": "chunk_1"}
+     "score": 0.95, "verdict": "PASS", "supporting_chunk": "chunk_1",
+     "risk_category": "medication", "safety_action": "DELIVER", "policy_reasons": []}
   ],
   "latency_ms": 8,
   "healed": false
 }
 ```
 
-Call this from any language. Chunk ids must be unique and non-empty so `supporting_chunk` is a reliable citation key. On an internal error the endpoint **fails closed** (HTTP 500, never a silent `PASS`).
+Call this from any language. For `domain="medical"`, `safety_action` and `policy_reasons` explain whether a grounded answer may be delivered directly; they do not claim medical correctness. Chunk ids must be unique and non-empty so `supporting_chunk` is a reliable citation key. On an internal error the endpoint **fails closed** (HTTP 500, never a silent `PASS`).
 
 ### Option C — let HalluShield drive the whole loop
 
