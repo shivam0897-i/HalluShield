@@ -18,8 +18,10 @@ micro-averaged over all characters in the dataset (the standard span metric).
 from __future__ import annotations
 
 import argparse
+import json
 from dataclasses import dataclass
 
+from hallushield import config
 from hallushield.core.sentences import split_sentences_with_offsets
 from hallushield.core.types import ValidationResult, Verdict
 from hallushield.pipeline import build_default_fusion, validate
@@ -64,6 +66,29 @@ def _metrics(tp: int, fp: int, fn: int) -> SpanMetrics:
     return SpanMetrics(precision, recall, f1, tp, fp, fn)
 
 
+def span_result_payload(
+    source: str,
+    n: int,
+    metrics: SpanMetrics,
+    signals: list[str],
+    split: str | None,
+    limit: int,
+) -> dict:
+    return {
+        "dataset": source,
+        "n": n,
+        "split": split,
+        "limit": limit,
+        "signals": signals,
+        "precision": round(metrics.precision, 4),
+        "recall": round(metrics.recall, 4),
+        "f1": round(metrics.f1, 4),
+        "tp_chars": metrics.tp,
+        "fp_chars": metrics.fp,
+        "fn_chars": metrics.fn,
+    }
+
+
 def predicted_spans(answer: str, validation: ValidationResult, flag_warn: bool = True) -> list[Span]:
     """Char ranges of the sentences the firewall flagged (verdict != PASS)."""
     offsets = split_sentences_with_offsets(answer)
@@ -96,21 +121,40 @@ def main() -> None:
     parser.add_argument("--jsonl", help="self-contained JSONL dump")
     parser.add_argument("--split", help="RAGTruth split filter, e.g. train|test")
     parser.add_argument("--limit", type=int, default=0, help="evaluate a random sample of this many")
+    parser.add_argument("--signals", help="signal set for span eval, e.g. grounding or grounding+logic")
+    parser.add_argument("--out", help="optional JSON output path")
     args = parser.parse_args()
 
     examples, source = load_examples(
         responses=args.responses, source_info=args.source_info, jsonl=args.jsonl, split=args.split
     )
     examples = sample_examples(examples, args.limit)
+    signals = [p.strip() for p in args.signals.split("+") if p.strip()] if args.signals else []
+    effective_signals = signals or list(config.ENABLED_SIGNALS)
+    fusion = None
+    if signals:
+        from .ablation import build_fusion_for
+
+        fusion = build_fusion_for(signals)
     if not any(ex.gold_spans for ex in examples):
         print("NOTE: no gold spans present (demo/jsonl have none) — span F1 needs real RAGTruth labels.")
-    m = evaluate_spans(examples)
-    from hallushield import config
-
+    m = evaluate_spans(examples, fusion=fusion)
+    payload = span_result_payload(
+        source,
+        len(examples),
+        m,
+        effective_signals,
+        args.split,
+        args.limit,
+    )
     print(f"dataset:  {source}  (n={len(examples)})")
-    print(f"signals:  {config.ENABLED_SIGNALS}")
+    print(f"signals:  {effective_signals}")
     print(f"[span] precision={m.precision:.3f}  recall={m.recall:.3f}  f1={m.f1:.3f}")
     print(f"tp_chars={m.tp} fp_chars={m.fp} fn_chars={m.fn}")
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2)
+        print(f"wrote {args.out}")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,9 @@
+import json
+import sys
+
+from benchmarks import span_eval
 from benchmarks.ragtruth_eval import Example
-from benchmarks.span_eval import char_span_prf1, evaluate_spans, predicted_spans
+from benchmarks.span_eval import SpanMetrics, char_span_prf1, evaluate_spans, predicted_spans, span_result_payload
 from hallushield.core.sentences import split_sentences_with_offsets
 from hallushield.core.types import Chunk
 from hallushield.pipeline import validate
@@ -52,3 +56,79 @@ def test_evaluate_spans_handles_no_gold_spans():
     ex = Example("x", ANSWER, CHUNKS, hallucinated=True)  # gold_spans=[]
     m = evaluate_spans([ex])
     assert m.f1 == 0.0  # no gold -> no true positives, but must not crash
+
+
+def test_span_result_payload_is_json_ready():
+    payload = span_result_payload(
+        source="fixture.jsonl",
+        n=3,
+        metrics=SpanMetrics(precision=0.5, recall=0.25, f1=0.333333, tp=2, fp=2, fn=6),
+        signals=["grounding"],
+        split="test",
+        limit=150,
+    )
+    assert payload == {
+        "dataset": "fixture.jsonl",
+        "n": 3,
+        "split": "test",
+        "limit": 150,
+        "signals": ["grounding"],
+        "precision": 0.5,
+        "recall": 0.25,
+        "f1": 0.3333,
+        "tp_chars": 2,
+        "fp_chars": 2,
+        "fn_chars": 6,
+    }
+
+
+def test_main_writes_requested_span_payload(tmp_path, monkeypatch, capsys):
+    out_path = tmp_path / "span.json"
+
+    monkeypatch.setattr(
+        span_eval,
+        "load_examples",
+        lambda **kwargs: ([Example("x", ANSWER, CHUNKS, hallucinated=True)], "fixture.jsonl"),
+    )
+    monkeypatch.setattr(span_eval, "sample_examples", lambda examples, limit: examples)
+    monkeypatch.setattr(
+        span_eval,
+        "evaluate_spans",
+        lambda examples, fusion=None, flag_warn=True: SpanMetrics(
+            precision=0.5, recall=0.25, f1=0.333333, tp=2, fp=2, fn=6
+        ),
+    )
+    monkeypatch.setattr(span_eval.config, "ENABLED_SIGNALS", ["lexical"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "span_eval",
+            "--jsonl",
+            "fixture.jsonl",
+            "--limit",
+            "1",
+            "--out",
+            str(out_path),
+        ],
+    )
+
+    span_eval.main()
+
+    data = json.loads(out_path.read_text(encoding="utf-8"))
+    assert data == {
+        "dataset": "fixture.jsonl",
+        "n": 1,
+        "split": None,
+        "limit": 1,
+        "signals": ["lexical"],
+        "precision": 0.5,
+        "recall": 0.25,
+        "f1": 0.3333,
+        "tp_chars": 2,
+        "fp_chars": 2,
+        "fn_chars": 6,
+    }
+
+    captured = capsys.readouterr()
+    assert "wrote" in captured.out
