@@ -1,4 +1,15 @@
-from hallushield.policy import RiskCategory, SafetyAction, classify_medical_risk, is_high_risk, worst_action
+from hallushield.core.types import Chunk, ClaimScore, ValidationResult, Verdict
+from hallushield.policy import RiskCategory, SafetyAction, apply_medical_policy, classify_medical_risk, is_high_risk, worst_action
+from hallushield.upstream.shield import ShieldReport
+
+
+def _validation(claim: ClaimScore, verdict: Verdict | None = None) -> ValidationResult:
+    return ValidationResult(
+        verdict=verdict or claim.verdict,
+        answer_score=claim.fused_score,
+        domain="medical",
+        claims=[claim],
+    )
 
 
 def test_worst_action_uses_delivery_severity():
@@ -39,3 +50,73 @@ def test_high_risk_categories():
     assert is_high_risk(RiskCategory.DIAGNOSIS) is True
     assert is_high_risk(RiskCategory.TREATMENT) is True
     assert is_high_risk(RiskCategory.PATIENT_EDUCATION) is False
+
+
+def test_high_risk_pass_with_support_delivers():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.95, Verdict.PASS, "c1")
+    chunks = [Chunk("c1", "Metformin initial dose is 500mg twice daily.", source="ADA guideline")]
+    policy = apply_medical_policy(_validation(claim), chunks)
+    assert policy.safety_action is SafetyAction.DELIVER
+    assert policy.claims[0].safety_action is SafetyAction.DELIVER
+
+
+def test_high_risk_pass_without_support_blocks_delivery():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.95, Verdict.PASS, None)
+    policy = apply_medical_policy(_validation(claim), [])
+    assert policy.safety_action is SafetyAction.BLOCK
+    assert "missing_supporting_chunk" in policy.claims[0].reasons
+
+
+def test_low_risk_medical_pass_without_support_requires_review():
+    claim = ClaimScore(0, "Diabetes is a condition where blood sugar is elevated.", 0.95, Verdict.PASS, None)
+    policy = apply_medical_policy(_validation(claim), [])
+    assert policy.safety_action is SafetyAction.REVIEW
+    assert "missing_supporting_chunk" in policy.claims[0].reasons
+
+
+def test_high_risk_warn_requires_review():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.8, Verdict.WARN, "c1")
+    chunks = [Chunk("c1", "Metformin initial dose is 500mg twice daily.", source="ADA guideline")]
+    policy = apply_medical_policy(_validation(claim), chunks)
+    assert policy.safety_action is SafetyAction.REVIEW
+
+
+def test_high_risk_heal_retries_when_healing_enabled():
+    claim = ClaimScore(0, "Metformin cures cancer.", 0.1, Verdict.HEAL, None)
+    policy = apply_medical_policy(_validation(claim), [], healing_enabled=True)
+    assert policy.safety_action is SafetyAction.RETRY
+
+
+def test_high_risk_heal_blocks_when_healing_disabled():
+    claim = ClaimScore(0, "Metformin cures cancer.", 0.1, Verdict.HEAL, None)
+    policy = apply_medical_policy(_validation(claim), [], healing_enabled=False)
+    assert policy.safety_action is SafetyAction.BLOCK
+
+
+def test_low_credibility_support_requires_review():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.95, Verdict.PASS, "c1")
+    chunks = [Chunk("c1", "Metformin initial dose is 500mg twice daily.", source="anonymous forum", weight=0.15)]
+    policy = apply_medical_policy(_validation(claim), chunks)
+    assert policy.safety_action is SafetyAction.REVIEW
+    assert "low_credibility_source" in policy.claims[0].reasons
+
+
+def test_shield_credibility_overrides_unweighted_chunk():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.95, Verdict.PASS, "c1")
+    chunks = [Chunk("c1", "Metformin initial dose is 500mg twice daily.", source="anonymous forum")]
+    shield = ShieldReport(kept=chunks, credibility={"c1": 0.15})
+    policy = apply_medical_policy(_validation(claim), chunks, shield=shield)
+    assert policy.safety_action is SafetyAction.REVIEW
+    assert "low_credibility_source" in policy.claims[0].reasons
+
+
+def test_contradictory_supported_chunk_prevents_delivery():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.95, Verdict.PASS, "c1")
+    chunks = [
+        Chunk("c1", "Metformin initial dose is 500mg twice daily.", source="ADA guideline", weight=0.9),
+        Chunk("c2", "Metformin dose is 9999mg hourly.", source="anonymous forum", weight=0.15),
+    ]
+    shield = ShieldReport(kept=chunks, contradictions=[("c1", "c2", 0.8)], credibility={"c1": 0.9, "c2": 0.15})
+    policy = apply_medical_policy(_validation(claim), chunks, shield=shield)
+    assert policy.safety_action is SafetyAction.REVIEW
+    assert "contradictory_evidence" in policy.claims[0].reasons

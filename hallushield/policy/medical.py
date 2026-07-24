@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import re
 
-from .actions import RiskCategory
+from ..core.types import Chunk, ClaimScore, ValidationResult, Verdict
+from ..upstream.shield import ShieldReport
+from .actions import AnswerPolicy, ClaimPolicy, RiskCategory, SafetyAction, worst_action
 
 _DOSE = re.compile(r"\b\d+(?:\.\d+)?\s?(?:mg|mcg|g|ml|units?|iu|%)\b", re.IGNORECASE)
 _FREQUENCY = re.compile(
@@ -110,6 +112,7 @@ _HIGH_RISK = {
     RiskCategory.DIAGNOSIS,
     RiskCategory.TREATMENT,
 }
+LOW_CREDIBILITY_THRESHOLD = 0.4
 
 
 def _contains_any(text: str, terms: set[str]) -> bool:
@@ -145,3 +148,88 @@ def classify_medical_risk(claim: str) -> RiskCategory:
 
 def is_high_risk(category: RiskCategory) -> bool:
     return category in _HIGH_RISK
+
+
+def _chunk_by_id(chunks: list[Chunk]) -> dict[str, Chunk]:
+    return {chunk.id: chunk for chunk in chunks}
+
+
+def _has_contradiction(chunk_id: str | None, shield: ShieldReport | None) -> bool:
+    if not chunk_id or shield is None:
+        return False
+    return any(chunk_id in (left, right) for left, right, _ in shield.contradictions)
+
+
+def _credibility(supporting: Chunk, shield: ShieldReport | None) -> float:
+    if shield is not None and supporting.id in shield.credibility:
+        return shield.credibility[supporting.id]
+    return supporting.weight
+
+
+def _policy_for_claim(
+    claim: ClaimScore,
+    chunks_by_id: dict[str, Chunk],
+    *,
+    shield: ShieldReport | None,
+    healing_enabled: bool,
+) -> ClaimPolicy:
+    category = classify_medical_risk(claim.claim)
+    high_risk = is_high_risk(category)
+    reasons: list[str] = []
+
+    supporting = chunks_by_id.get(claim.supporting_chunk or "")
+    medical_claim = category is not RiskCategory.GENERAL
+    if medical_claim and supporting is None:
+        reasons.append("missing_supporting_chunk")
+    elif supporting is not None and _credibility(supporting, shield) < LOW_CREDIBILITY_THRESHOLD:
+        reasons.append("low_credibility_source")
+
+    if _has_contradiction(claim.supporting_chunk, shield):
+        reasons.append("contradictory_evidence")
+
+    if not high_risk:
+        if claim.verdict is Verdict.PASS and not reasons:
+            return ClaimPolicy(claim.sentence_id, category, SafetyAction.DELIVER, reasons)
+        if claim.verdict is Verdict.PASS:
+            return ClaimPolicy(claim.sentence_id, category, SafetyAction.REVIEW, reasons)
+        if claim.verdict is Verdict.WARN:
+            return ClaimPolicy(claim.sentence_id, category, SafetyAction.REVIEW, reasons + ["weak_grounding"])
+        return ClaimPolicy(
+            claim.sentence_id,
+            category,
+            SafetyAction.RETRY if healing_enabled else SafetyAction.BLOCK,
+            reasons + ["unsupported_claim"],
+        )
+
+    if claim.verdict is Verdict.PASS and not reasons:
+        return ClaimPolicy(claim.sentence_id, category, SafetyAction.DELIVER, reasons)
+    if claim.verdict is Verdict.PASS:
+        action = SafetyAction.BLOCK if "missing_supporting_chunk" in reasons else SafetyAction.REVIEW
+        return ClaimPolicy(claim.sentence_id, category, action, reasons)
+    if claim.verdict is Verdict.WARN:
+        return ClaimPolicy(claim.sentence_id, category, SafetyAction.REVIEW, reasons + ["weak_grounding"])
+    return ClaimPolicy(
+        claim.sentence_id,
+        category,
+        SafetyAction.RETRY if healing_enabled else SafetyAction.BLOCK,
+        reasons + ["unsupported_claim"],
+    )
+
+
+def apply_medical_policy(
+    validation: ValidationResult,
+    chunks: list[Chunk],
+    shield: ShieldReport | None = None,
+    healing_enabled: bool = True,
+) -> AnswerPolicy:
+    if not validation.claims:
+        return AnswerPolicy(SafetyAction.BLOCK, [], ["no_checkable_claims"])
+
+    chunks_by_id = _chunk_by_id(chunks)
+    claim_policies = [
+        _policy_for_claim(claim, chunks_by_id, shield=shield, healing_enabled=healing_enabled)
+        for claim in validation.claims
+    ]
+    answer_action = worst_action([claim_policy.safety_action for claim_policy in claim_policies])
+    reasons = sorted({reason for claim_policy in claim_policies for reason in claim_policy.reasons})
+    return AnswerPolicy(answer_action, claim_policies, reasons)
