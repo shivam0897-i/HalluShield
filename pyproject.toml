@@ -28,3 +28,6 @@ include = ["hallushield*", "benchmarks*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "integration: model-backed or network-backed tests gated by RUN_HALLUSHIELD_INTEGRATION=1",
+]

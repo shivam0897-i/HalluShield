@@ -1,38 +1,44 @@
-import importlib.util
-
+from benchmarks import ablation
 from benchmarks.ablation import build_fusion_for, run_ablation
 from benchmarks.ragtruth_eval import demo_examples
-
-_HAS_GROUNDING = importlib.util.find_spec("lettucedetect") is not None
-_HAS_LOGIC = importlib.util.find_spec("litellm") is not None
-
-
-def test_lexical_row_runs_and_others_skip_gracefully():
-    rows = run_ablation(demo_examples())
-    by_signals = {"+".join(r["signals"]): r for r in rows}
-
-    # The trivial baseline runs and separates the demo fixture.
-    lexical = by_signals["lexical"]
-    assert lexical["status"] == "ok"
-    assert lexical["f1"] == 1.0
-
-    # Grounding runs iff the ML extra is installed; otherwise it is skipped
-    # (reported, not silently dropped).
-    assert by_signals["grounding"]["status"] == ("ok" if _HAS_GROUNDING else "skipped")
-
-    # grounding+logic also needs the api extra (litellm); without it the row skips.
-    if not (_HAS_GROUNDING and _HAS_LOGIC):
-        assert by_signals["grounding+logic"]["status"] == "skipped"
+from hallushield.core.fusion import FusionScorer
+from hallushield.signals.lexical import LexicalOverlapSignal
 
 
-def test_every_config_is_reported():
-    # No silent truncation: one row per requested config.
-    rows = run_ablation(demo_examples())
-    assert len(rows) == 3
+def test_lexical_row_runs_without_optional_models():
+    rows = run_ablation(demo_examples(), configs=[["lexical"]])
+    assert rows == [
+        {
+            "signals": ["lexical"],
+            "status": "ok",
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "n": 4,
+            "tp": 2,
+            "fp": 0,
+            "fn": 0,
+            "tn": 2,
+        }
+    ]
+
+
+def test_every_requested_config_is_reported_with_fake_builder(monkeypatch):
+    def fake_builder(names):
+        if names == ["missing"]:
+            raise ImportError("missing optional dependency")
+        return FusionScorer([LexicalOverlapSignal()])
+
+    monkeypatch.setattr(ablation, "build_fusion_for", fake_builder)
+    rows = ablation.run_ablation(demo_examples(), configs=[["lexical"], ["missing"]])
+    assert [r["signals"] for r in rows] == [["lexical"], ["missing"]]
+    assert rows[0]["status"] == "ok"
+    assert rows[1]["status"] == "skipped"
+    assert rows[1]["reason"] == "missing optional dependency"
 
 
 def test_build_fusion_for_lexical_is_usable():
     fusion = build_fusion_for(["lexical"])
     score, results, _ = fusion.score_claim("Paris is the capital", [])
-    assert score == 0.0  # no chunks -> ungrounded
+    assert score == 0.0
     assert "lexical" in results
