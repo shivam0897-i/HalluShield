@@ -166,6 +166,15 @@ def _credibility(supporting: Chunk, shield: ShieldReport | None) -> float:
     return supporting.weight
 
 
+def _answer_level_gate(verdict: Verdict, healing_enabled: bool) -> tuple[SafetyAction, list[str]]:
+    if verdict is Verdict.WARN:
+        return SafetyAction.REVIEW, ["answer_weak_grounding"]
+    if verdict is Verdict.HEAL:
+        action = SafetyAction.RETRY if healing_enabled else SafetyAction.BLOCK
+        return action, ["answer_unsupported"]
+    return SafetyAction.DELIVER, []
+
+
 def _policy_for_claim(
     claim: ClaimScore,
     chunks_by_id: dict[str, Chunk],
@@ -230,6 +239,7 @@ def apply_medical_policy(
         _policy_for_claim(claim, chunks_by_id, shield=shield, healing_enabled=healing_enabled)
         for claim in validation.claims
     ]
-    answer_action = worst_action([claim_policy.safety_action for claim_policy in claim_policies])
-    reasons = sorted({reason for claim_policy in claim_policies for reason in claim_policy.reasons})
+    gated_action, gated_reasons = _answer_level_gate(validation.verdict, healing_enabled)
+    answer_action = worst_action([gated_action, *[claim_policy.safety_action for claim_policy in claim_policies]])
+    reasons = sorted({*gated_reasons, *[reason for claim_policy in claim_policies for reason in claim_policy.reasons]})
     return AnswerPolicy(answer_action, claim_policies, reasons)

@@ -120,3 +120,21 @@ def test_contradictory_supported_chunk_prevents_delivery():
     policy = apply_medical_policy(_validation(claim), chunks, shield=shield)
     assert policy.safety_action is SafetyAction.REVIEW
     assert "contradictory_evidence" in policy.claims[0].reasons
+
+
+def test_answer_level_warn_cannot_be_downgraded_to_deliver():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.95, Verdict.PASS, "c1")
+    chunks = [Chunk("c1", "Metformin initial dose is 500mg twice daily.", source="ADA guideline", weight=0.9)]
+    policy = apply_medical_policy(_validation(claim, verdict=Verdict.WARN), chunks)
+    assert policy.safety_action is SafetyAction.REVIEW
+    assert "answer_weak_grounding" in policy.reasons
+    assert policy.claims[0].safety_action is SafetyAction.DELIVER
+
+
+def test_answer_level_heal_cannot_be_downgraded_to_deliver():
+    claim = ClaimScore(0, "Metformin dose is 500mg twice daily.", 0.95, Verdict.PASS, "c1")
+    chunks = [Chunk("c1", "Metformin initial dose is 500mg twice daily.", source="ADA guideline", weight=0.9)]
+    policy = apply_medical_policy(_validation(claim, verdict=Verdict.HEAL), chunks, healing_enabled=True)
+    assert policy.safety_action is SafetyAction.RETRY
+    assert "answer_unsupported" in policy.reasons
+    assert policy.claims[0].safety_action is SafetyAction.DELIVER
