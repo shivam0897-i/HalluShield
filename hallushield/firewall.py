@@ -109,6 +109,23 @@ class HalluShield:
                     healing_enabled=self.healer is not None,
                 )
                 healed = True
+            elif domain.strip().lower() == "medical":
+                raw = heal.answer
+                result = validate(raw, chunks, domain, fusion=self.fusion, query=query)
+                prior_claim_policies = policy.claims if policy is not None else []
+                fallback_policy = self._policy_for_result(
+                    domain,
+                    result,
+                    chunks,
+                    report,
+                    healing_enabled=False,
+                )
+                if fallback_policy is not None:
+                    policy = AnswerPolicy(
+                        safety_action=fallback_policy.safety_action,
+                        claims=fallback_policy.claims or prior_claim_policies,
+                        reasons=sorted({*fallback_policy.reasons, "healing_failed"}),
+                    )
 
         return AnswerResult(
             query=query, answer=raw, chunks=chunks, validation=result, policy=policy,

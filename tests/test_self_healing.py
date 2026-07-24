@@ -6,6 +6,7 @@ from hallushield.decision.self_healing import (
 )
 from hallushield.firewall import HalluShield
 from hallushield.generation import StubGenerator
+from hallushield.policy import SafetyAction
 from hallushield.retrieval import InMemoryRetriever
 
 CORPUS = [Chunk("c1", "Paris is the capital of France.")]
@@ -78,3 +79,31 @@ def test_firewall_does_not_heal_when_answer_passes():
     res = fw.answer("capital of France")
     assert res.healed is False
     assert res.heal is None
+
+
+def test_medical_failed_heal_blocks_and_returns_fallback():
+    medical_corpus = [
+        Chunk("m1", "Metformin initial dose is 500mg twice daily with meals.", source="ADA 2024")
+    ]
+    healer = SelfHealer(
+        InMemoryRetriever(medical_corpus),
+        StubGenerator(fixed="Metformin should be injected at 5000mg every hour."),
+        domain="medical",
+        max_attempts=2,
+    )
+    fw = HalluShield(
+        InMemoryRetriever(medical_corpus),
+        StubGenerator(fixed="Metformin cures cancer and should be injected at 5000mg every hour."),
+        domain="medical",
+        healer=healer,
+    )
+
+    res = fw.answer("What is the recommended dose of metformin?")
+
+    assert res.answer != "Metformin cures cancer and should be injected at 5000mg every hour."
+    assert res.answer == FALLBACK_MESSAGE
+    assert res.healed is False
+    assert res.heal is not None and res.heal.healed is False
+    assert res.policy is not None
+    assert res.policy.safety_action is SafetyAction.BLOCK
+    assert "healing_failed" in res.policy.reasons

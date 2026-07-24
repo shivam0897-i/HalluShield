@@ -40,13 +40,13 @@ Everything works with `[dev]` alone (lexical baseline). The extras enable the re
 
 ## Integrate into your RAG pipeline
 
-HalluShield does **not** replace your retriever or LLM — it validates their output. You already produce a `query`, an `answer`, and the retrieved `chunks`; hand them over and branch on the verdict.
+HalluShield does **not** replace your retriever or LLM — it validates their output. You already produce a `query`, an `answer`, and the retrieved `chunks`; `validate(...)` establishes groundedness, then domain policy decides delivery.
 
 ### Option A — in-process (Python)
 
 ```python
 from hallushield import Chunk, validate
-from hallushield.core.types import Verdict
+from hallushield.policy import SafetyAction, apply_medical_policy
 
 # ↓ these come from YOUR existing RAG pipeline
 query   = "What is the recommended dose of metformin?"
@@ -54,14 +54,17 @@ answer  = your_llm.generate(query, retrieved)          # your model
 chunks  = [Chunk(id=d.id, text=d.text, source=d.source) for d in retrieved]
 
 result = validate(query=query, answer=answer, chunks=chunks, domain="medical")
+policy = apply_medical_policy(result, chunks, healing_enabled=False)
 
-if result.verdict is Verdict.PASS:
+if policy.safety_action is SafetyAction.DELIVER:
     return answer                                       # safe to deliver
-elif result.verdict is Verdict.WARN:
-    return render_with_warnings(answer, result)         # highlight weak sentences
-else:  # HEAL
+elif policy.safety_action is SafetyAction.REVIEW:
+    return render_with_warnings(answer, result, policy) # grounded but needs human review
+else:  # RETRY or BLOCK
     return "I don't have enough information to answer that accurately."
 ```
+
+This groundedness check and delivery policy do not determine medical correctness, diagnose, prescribe, or replace a clinician.
 
 **What `result` gives you:**
 
