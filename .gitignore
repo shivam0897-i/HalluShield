@@ -26,6 +26,7 @@ models/
 
 # Local agent / IDE state (not production)
 .claude/
+.superpowers/
 .idea/
 .vscode/
 
