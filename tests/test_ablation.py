@@ -1,3 +1,6 @@
+import json
+import sys
+
 import pytest
 
 from benchmarks import ablation
@@ -54,3 +57,41 @@ def test_parse_signal_configs_accepts_repeated_cli_rows():
 def test_parse_signal_configs_rejects_empty_rows():
     with pytest.raises(ValueError, match="empty signal config"):
         ablation.parse_signal_configs(["lexical", "  "])
+
+
+def test_main_writes_requested_demo_rows_and_metadata(tmp_path, monkeypatch, capsys):
+    out_path = tmp_path / "ablation.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "ablation",
+            "--demo",
+            "--limit",
+            "2",
+            "--config",
+            "lexical",
+            "--config",
+            "lexical",
+            "--out",
+            str(out_path),
+        ],
+    )
+
+    ablation.main()
+
+    data = json.loads(out_path.read_text(encoding="utf-8"))
+    assert data["split"] is None
+    assert data["limit"] == 2
+    assert data["configs"] == [["lexical"], ["lexical"]]
+    assert [row["signals"] for row in data["rows"]] == [["lexical"], ["lexical"]]
+    assert len(data["rows"]) == 2
+
+    captured = capsys.readouterr()
+    assert "wrote" in captured.out
+
+
+def test_parse_signal_configs_returns_a_copy_for_default_rows():
+    rows = ablation.parse_signal_configs(None)
+    assert rows == ablation.DEFAULT_CONFIGS
+    assert rows is not ablation.DEFAULT_CONFIGS

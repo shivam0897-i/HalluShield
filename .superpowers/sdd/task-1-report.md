@@ -35,3 +35,43 @@
 ## Concerns
 - There is no separate CLI integration test yet; the current coverage proves the parser behavior directly and the existing ablation tests still pass.
 - `parse_signal_configs(None)` returns `DEFAULT_CONFIGS`, which preserves current behavior when no explicit configs are passed.
+
+## Fix report for review findings
+
+### What I changed
+- Added a focused CLI integration test that calls `benchmarks.ablation.main()` with `--demo`, repeated `--config lexical`, and `--out`, then asserts the JSON payload contains `split`, `limit`, `configs`, and only the requested rows.
+- Added a regression test for `parse_signal_configs(None)` returning a copy instead of the shared `DEFAULT_CONFIGS` list object.
+- Updated `parse_signal_configs(None)` in `benchmarks/ablation.py` to return a shallow copy of each default row.
+
+### RED evidence
+Command:
+`..\..\.venv\Scripts\python.exe -m pytest tests/test_ablation.py -q`
+
+Observed output:
+```text
+......F                                                                  [100%]
+================================== FAILURES ===================================
+__________ test_parse_signal_configs_returns_a_copy_for_default_rows __________
+
+    def test_parse_signal_configs_returns_a_copy_for_default_rows():
+        rows = ablation.parse_signal_configs(None)
+        assert rows == ablation.DEFAULT_CONFIGS
+>       assert rows is not ablation.DEFAULT_CONFIGS
+E       AssertionError: assert [['lexical'], ['grounding'], ['grounding', 'logic']] is not [['lexical'], ['grounding'], ['grounding', 'logic']]
+E        +  where [['lexical'], ['grounding'], ['grounding', 'logic']] = ablation.DEFAULT_CONFIGS
+
+tests\test_ablation.py:97: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_ablation.py::test_parse_signal_configs_returns_a_copy_for_default_rows
+1 failed, 6 passed in 0.26s
+```
+
+### GREEN evidence
+Command:
+`..\..\.venv\Scripts\python.exe -m pytest tests/test_ablation.py -q`
+
+Observed output:
+```text
+.......                                                                  [100%]
+7 passed in 0.12s
+```

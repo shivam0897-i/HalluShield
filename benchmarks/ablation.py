@@ -35,7 +35,7 @@ DEFAULT_CONFIGS: list[list[str]] = [
 def parse_signal_configs(raw: list[str] | None) -> list[list[str]]:
     """Parse CLI rows such as ['lexical', 'grounding+logic'] into signal lists."""
     if not raw:
-        return DEFAULT_CONFIGS
+        return [row[:] for row in DEFAULT_CONFIGS]
     parsed: list[list[str]] = []
     for item in raw:
         names = [part.strip() for part in item.split("+") if part.strip()]
