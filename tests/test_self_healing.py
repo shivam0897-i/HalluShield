@@ -8,6 +8,7 @@ from hallushield.firewall import HalluShield
 from hallushield.generation import StubGenerator
 from hallushield.policy import SafetyAction
 from hallushield.retrieval import InMemoryRetriever
+from hallushield.upstream import build_shield
 
 CORPUS = [Chunk("c1", "Paris is the capital of France.")]
 
@@ -107,3 +108,41 @@ def test_medical_failed_heal_blocks_and_returns_fallback():
     assert res.policy is not None
     assert res.policy.safety_action is SafetyAction.BLOCK
     assert "healing_failed" in res.policy.reasons
+
+
+def test_medical_successful_heal_revalidates_shield_for_new_chunks():
+    initial_corpus = [
+        Chunk("m1", "Metformin is commonly used to treat type 2 diabetes.", source="ADA 2024")
+    ]
+    healed_corpus = [
+        Chunk(
+            "m2",
+            "Metformin initial dose is 500mg twice daily with meals.",
+            source="anonymous forum",
+        )
+    ]
+    healer = SelfHealer(
+        InMemoryRetriever(healed_corpus),
+        StubGenerator(fixed="Metformin initial dose is 500mg twice daily with meals."),
+        domain="medical",
+    )
+    fw = HalluShield(
+        InMemoryRetriever(initial_corpus),
+        StubGenerator(fixed="Metformin initial dose is 500mg twice daily with meals."),
+        domain="medical",
+        shield=build_shield(),
+        healer=healer,
+    )
+
+    res = fw.answer("What is the recommended starting dose of metformin?")
+
+    assert res.healed is True
+    assert res.policy is not None
+    assert res.policy.safety_action is SafetyAction.REVIEW
+    assert "low_credibility_source" in res.policy.reasons
+    assert [chunk.id for chunk in res.chunks] == ["m2"]
+    assert res.chunks[0].weight <= 0.4
+    assert res.shield is not None
+    assert [chunk.id for chunk in res.shield.kept] == ["m2"]
+    assert "m1" not in res.shield.credibility
+    assert res.shield.credibility["m2"] <= 0.4

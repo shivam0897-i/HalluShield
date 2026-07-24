@@ -99,7 +99,11 @@ class HalluShield:
             heal = self.healer.heal(query, failed, domain)
             if heal.healed:
                 raw = heal.answer
-                chunks = heal.chunks or chunks
+                if heal.chunks:
+                    chunks = heal.chunks
+                    if self.shield is not None:
+                        report = self.shield.validate(chunks)
+                        chunks = report.kept
                 result = validate(raw, chunks, domain, fusion=self.fusion, query=query)
                 policy = self._policy_for_result(
                     domain,
