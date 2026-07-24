@@ -2,6 +2,7 @@ import json
 import sys
 
 from benchmarks import span_eval
+from benchmarks import ablation
 from benchmarks.ragtruth_eval import Example
 from benchmarks.span_eval import SpanMetrics, char_span_prf1, evaluate_spans, predicted_spans, span_result_payload
 from hallushield.core.sentences import split_sentences_with_offsets
@@ -129,6 +130,49 @@ def test_main_writes_requested_span_payload(tmp_path, monkeypatch, capsys):
         "fp_chars": 2,
         "fn_chars": 6,
     }
+
+    captured = capsys.readouterr()
+    assert "wrote" in captured.out
+
+
+def test_main_with_signals_builds_and_uses_requested_fusion(tmp_path, monkeypatch, capsys):
+    out_path = tmp_path / "span.json"
+    fusion_marker = object()
+    observed = {}
+
+    def fake_build_fusion_for(signal_names):
+        observed["build_args"] = signal_names
+        return fusion_marker
+
+    def fake_evaluate_spans(examples, fusion=None, flag_warn=True):
+        observed["evaluate_fusion"] = fusion
+        return SpanMetrics(precision=0.5, recall=0.25, f1=0.333333, tp=2, fp=2, fn=6)
+
+    monkeypatch.setattr(span_eval, "load_examples", lambda **kwargs: ([Example("x", ANSWER, CHUNKS, hallucinated=True)], "fixture.jsonl"))
+    monkeypatch.setattr(span_eval, "sample_examples", lambda examples, limit: examples)
+    monkeypatch.setattr(ablation, "build_fusion_for", fake_build_fusion_for)
+    monkeypatch.setattr(span_eval, "evaluate_spans", fake_evaluate_spans)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "span_eval",
+            "--jsonl",
+            "fixture.jsonl",
+            "--signals",
+            "lexical",
+            "--out",
+            str(out_path),
+        ],
+    )
+
+    span_eval.main()
+
+    assert observed["build_args"] == ["lexical"]
+    assert observed["evaluate_fusion"] is fusion_marker
+
+    data = json.loads(out_path.read_text(encoding="utf-8"))
+    assert data["signals"] == ["lexical"]
 
     captured = capsys.readouterr()
     assert "wrote" in captured.out
