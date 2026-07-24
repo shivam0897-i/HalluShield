@@ -24,6 +24,11 @@ def test_classifies_guideline_patient_education_and_admin():
     assert classify_medical_risk("Schedule a follow-up appointment after the lab report.") is RiskCategory.ADMINISTRATIVE
 
 
+def test_false_positive_general_text_stays_general():
+    assert classify_medical_risk("Who wrote the nice travel policy?") is RiskCategory.GENERAL
+    assert classify_medical_risk("Schedule a policy review for the design team.") is RiskCategory.GENERAL
+
+
 def test_unknown_medical_and_general_categories():
     assert classify_medical_risk("The patient has a clinical history.") is RiskCategory.UNKNOWN_MEDICAL
     assert classify_medical_risk("Paris is the capital of France.") is RiskCategory.GENERAL

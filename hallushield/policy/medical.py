@@ -67,8 +67,6 @@ _GUIDELINE_TERMS = {
     "guideline",
     "according to",
     "ada",
-    "who",
-    "nice",
     "cdc",
     "nih",
     "cochrane",
@@ -87,12 +85,10 @@ _PATIENT_EDUCATION_TERMS = {
 }
 _ADMIN_TERMS = {
     "appointment",
-    "schedule",
     "follow-up",
     "form",
     "insurance",
     "billing",
-    "policy",
     "lab report",
 }
 _MEDICAL_CONTEXT_TERMS = {
