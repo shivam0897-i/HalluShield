@@ -125,11 +125,17 @@ def main() -> None:
     parser.add_argument("--out", help="optional JSON output path")
     args = parser.parse_args()
 
+    if args.signals is not None:
+        signals = [p.strip() for p in args.signals.split("+") if p.strip()]
+        if not signals:
+            parser.error("empty signal set; use values like lexical or grounding+logic")
+    else:
+        signals = []
+
     examples, source = load_examples(
         responses=args.responses, source_info=args.source_info, jsonl=args.jsonl, split=args.split
     )
     examples = sample_examples(examples, args.limit)
-    signals = [p.strip() for p in args.signals.split("+") if p.strip()] if args.signals else []
     effective_signals = signals or list(config.ENABLED_SIGNALS)
     fusion = None
     if signals:

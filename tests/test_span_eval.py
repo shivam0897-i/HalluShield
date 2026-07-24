@@ -176,3 +176,37 @@ def test_main_with_signals_builds_and_uses_requested_fusion(tmp_path, monkeypatc
 
     captured = capsys.readouterr()
     assert "wrote" in captured.out
+
+
+def test_main_rejects_whitespace_only_signals(tmp_path, monkeypatch, capsys):
+    out_path = tmp_path / "span.json"
+    monkeypatch.setattr(
+        span_eval,
+        "load_examples",
+        lambda **kwargs: ([Example("x", ANSWER, CHUNKS, hallucinated=True)], "fixture.jsonl"),
+    )
+    monkeypatch.setattr(span_eval, "sample_examples", lambda examples, limit: examples)
+    monkeypatch.setattr(span_eval, "evaluate_spans", lambda *args, **kwargs: SpanMetrics(0, 0, 0))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "span_eval",
+            "--jsonl",
+            "fixture.jsonl",
+            "--signals",
+            "   ",
+            "--out",
+            str(out_path),
+        ],
+    )
+
+    try:
+        span_eval.main()
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("expected parser.error to reject whitespace-only signals")
+
+    captured = capsys.readouterr()
+    assert "signals" in captured.err
