@@ -8,6 +8,8 @@ It is **model-agnostic** (any LLM via [LiteLLM](https://github.com/BerriAI/litel
 
 > ⚠️ **`PASS` means a claim is *grounded in the retrieved chunks* — not that it is factually or clinically correct.** The chunks themselves may be wrong. HalluShield is a safety layer, not a source of truth; keep a human in the loop for high-stakes use.
 
+For medical use, HalluShield should be treated as a clinical safety layer around a RAG system, not as an autonomous medical system. It verifies whether generated claims are supported by the provided evidence, applies stricter policy to high-risk medical claims such as dosage, diagnosis, and treatment, and blocks or retries unsupported claims. It does not diagnose, prescribe, or replace clinician judgment.
+
 ---
 
 ## What you get
@@ -175,6 +177,18 @@ API keys and model overrides live in a gitignored `.env` (auto-loaded):
 OPENROUTER_API_KEY=...                       # or OPENAI_API_KEY / ANTHROPIC_API_KEY
 HALLUSHIELD_JUDGE_MODEL=openrouter/openai/gpt-4o-mini
 ```
+
+### Development mode vs production mode
+
+The default install uses `ENABLED_SIGNALS = ["lexical"]` so tests and examples run without model downloads or API keys. That is a development baseline, not the recommended production configuration.
+
+For real deployments, use a span-level grounding signal and, where latency and cost allow, an LLM judge:
+
+```python
+ENABLED_SIGNALS = ["grounding", "logic"]
+```
+
+`grounding` requires the ML extras and `logic` requires the API extras plus provider credentials. In medical mode, weak or unsupported high-risk claims should be reviewed, retried, or blocked rather than delivered directly.
 
 ---
 
