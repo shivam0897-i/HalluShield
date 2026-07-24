@@ -32,6 +32,19 @@ DEFAULT_CONFIGS: list[list[str]] = [
 ]
 
 
+def parse_signal_configs(raw: list[str] | None) -> list[list[str]]:
+    """Parse CLI rows such as ['lexical', 'grounding+logic'] into signal lists."""
+    if not raw:
+        return DEFAULT_CONFIGS
+    parsed: list[list[str]] = []
+    for item in raw:
+        names = [part.strip() for part in item.split("+") if part.strip()]
+        if not names:
+            raise ValueError("empty signal config; use values like lexical or grounding+logic")
+        parsed.append(names)
+    return parsed
+
+
 def build_fusion_for(signal_names: list[str]) -> FusionScorer:
     """May raise ImportError if a signal's optional deps aren't installed."""
     signals = [build_signal(name) for name in signal_names]
@@ -88,6 +101,12 @@ def main() -> None:
     parser.add_argument("--split", help="RAGTruth split filter, e.g. train|test")
     parser.add_argument("--demo", action="store_true", help="use the built-in synthetic fixture")
     parser.add_argument("--limit", type=int, default=0, help="evaluate a random sample of this many")
+    parser.add_argument(
+        "--config",
+        action="append",
+        dest="configs",
+        help="signal row to evaluate, e.g. lexical or grounding+logic; repeat for multiple rows",
+    )
     parser.add_argument("--out", default="results.json", help="where to write the results JSON")
     args = parser.parse_args()
 
@@ -95,11 +114,26 @@ def main() -> None:
         responses=args.responses, source_info=args.source_info, jsonl=args.jsonl, split=args.split
     )
     examples = sample_examples(examples, args.limit)
-    rows = run_ablation(examples)
+    try:
+        configs = parse_signal_configs(args.configs)
+    except ValueError as exc:
+        parser.error(str(exc))
+    rows = run_ablation(examples, configs=configs)
 
     _print_table(source, len(examples), rows)
     with open(args.out, "w", encoding="utf-8") as fh:
-        json.dump({"dataset": source, "n": len(examples), "rows": rows}, fh, indent=2)
+        json.dump(
+            {
+                "dataset": source,
+                "n": len(examples),
+                "split": args.split,
+                "limit": args.limit,
+                "configs": configs,
+                "rows": rows,
+            },
+            fh,
+            indent=2,
+        )
     print(f"\nwrote {args.out}")
 
 

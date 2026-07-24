@@ -1,3 +1,5 @@
+import pytest
+
 from benchmarks import ablation
 from benchmarks.ablation import build_fusion_for, run_ablation
 from benchmarks.ragtruth_eval import demo_examples
@@ -42,3 +44,13 @@ def test_build_fusion_for_lexical_is_usable():
     score, results, _ = fusion.score_claim("Paris is the capital", [])
     assert score == 0.0
     assert "lexical" in results
+
+
+def test_parse_signal_configs_accepts_repeated_cli_rows():
+    rows = ablation.parse_signal_configs(["lexical", "grounding+logic", " grounding "])
+    assert rows == [["lexical"], ["grounding", "logic"], ["grounding"]]
+
+
+def test_parse_signal_configs_rejects_empty_rows():
+    with pytest.raises(ValueError, match="empty signal config"):
+        ablation.parse_signal_configs(["lexical", "  "])
